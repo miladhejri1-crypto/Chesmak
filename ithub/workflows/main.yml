@@ -1,0 +1,49 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KS1: ${{ secrets.KS1 }}
+      KS2: ${{ secrets.KS2 }}
+      KS3: ${{ secrets.KS3 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Unpack project
+        run: unzip -q ./*.zip -d /tmp/proj
+      - name: Build debug APK
+        working-directory: /tmp/proj/Cheshmak
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cheshmak-debug-apk
+          path: /tmp/proj/Cheshmak/app/build/outputs/apk/debug/app-debug.apk
+      - name: Build release APK
+        if: ${{ env.KS1 != '' }}
+        working-directory: /tmp/proj/Cheshmak
+        env:
+          KEYSTORE_PATH: /tmp/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s%s%s' "$KS1" "$KS2" "$KS3" | tr -d ' \n\r' > /tmp/ks.b64
+          echo "secret length: $(wc -c < /tmp/ks.b64) (must be 3516)"
+          base64 -d /tmp/ks.b64 > /tmp/release.jks
+          gradle assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.KS1 != '' }}
+        with:
+          name: Cheshmak-release-apk
+          path: /tmp/proj/Cheshmak/app/build/outputs/apk/release/app-release.apk
